@@ -111,6 +111,7 @@ function rng(seed: number) {
   };
 }
 
+// ps: every eligible game's probability, sorted descending.
 // Choose list length 1..10 maximising expected test points by Monte Carlo,
 // conditioned on at least one breakout.
 export function chooseK(ps: number[], sims = 4000): number {
@@ -130,6 +131,8 @@ export function chooseK(ps: number[], sims = 4000): number {
 }
 
 export const DRIFT_EMPTY = -0.11, DRIFT_VIRAL = 0.1;
+const QUIET_NORMAL = -0.01;
+const N_QUIET = 3, N_NORMAL = 6; // mid-range breakout counts of quiet and normal weeks
 
 export function rank(snap: { games: Game[] }, m = W): string[] {
   const dr = drift(snap.games);
@@ -139,8 +142,14 @@ export function rank(snap: { games: Game[] }, m = W): string[] {
   // Platform-level gates; the example has no established games (drift 0).
   if (dr < DRIFT_EMPTY) return [];
   if (dr > DRIFT_VIRAL) return sc.slice(0, 10).map((x) => x.id);
-  const top = sc.slice(0, 10);
-  return top.slice(0, chooseK(top.map((x) => x.p))).map((x) => x.id);
+  // Shift logits so expected breakouts match the week kind the drift suggests.
+  const target = Math.min(dr < QUIET_NORMAL ? N_QUIET : N_NORMAL, sc.length);
+  const lg = sc.map((x) => Math.log(x.p / (1 - x.p)));
+  const sum = (c: number) => lg.reduce((s, l) => s + 1 / (1 + Math.exp(-l - c)), 0);
+  let lo = -20, hi = 20;
+  for (let i = 0; i < 60; i++) { const c = (lo + hi) / 2; if (sum(c) < target) lo = c; else hi = c; }
+  const all = lg.map((l) => 1 / (1 + Math.exp(-l - lo)));
+  return sc.slice(0, chooseK(all)).map((x) => x.id);
 }
 
 if (process.argv[1]?.endsWith("main.ts")) {
